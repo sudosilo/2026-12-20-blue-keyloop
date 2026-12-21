@@ -7,7 +7,7 @@ const clamp=(v,a,b)=>Math.min(b,Math.max(a,v)),pickOf=a=>a[Math.floor(Math.rando
 const AHEAD=.13;
 
 /* ---------- settings kept on this phone ---------- */
-const DEF={skin:"desk",skinLine:true,line:"clean",amt:70,bpm:112,swing:0,metro:true,keyLock:true,key:9,greet:true,sayNums:false,bank:0,eqAll:true,seqStack:false,seqRate:1,shake:true,tilt:false,callers:true,calm:false,groove:true,share:false,followFx:false,speed:{},seen:{},best:{}};
+const DEF={skin:"desk",skinLine:true,line:"clean",amt:70,bpm:112,swing:0,metro:true,keyLock:true,key:9,greet:true,sayNums:false,bank:0,eqAll:true,seqStack:false,seqRate:1,shake:true,tilt:false,callers:true,calm:false,groove:true,share:false,followFx:false,speed:{},seen:{},best:{},voices:{},choir:0};
 let O=Object.assign({},DEF);
 try{Object.assign(O,JSON.parse(localStorage.getItem(PRE+"-settings")||"{}"))}catch(e){}
 if(!KL.SKINS[O.skin])O.skin="desk";
@@ -34,8 +34,8 @@ const PAT=window.StompboxPattern;
 const B={loop:null,players:[],status:"off",clock:null,sync:null,grooves:[],beatT:null,sent:0};
 const bandUrl=window.KEYLOOP_SYNC_URL||"wss://stompbox-lab-api-production.up.railway.app";
 B.clock=createServerClock({send:m=>B.sync.send(m.type,{t0:m.t0})});
-const bare=l=>l?{bank:l.bank,n:l.n,rev:!!l.rev,shift:l.shift||0,oct:l.oct||0,speed:l.speed||1,vol:l.vol===undefined?.8:l.vol}:null;
-function okLine(v){return v&&KL.BANKS[v.bank]&&v.bank!==6&&v.n>=1&&v.n<=99&&Number.isInteger(v.n)?{bank:v.bank,n:v.n,rev:!!v.rev,shift:clamp(+v.shift||0,-24,24),oct:clamp(+v.oct||0,-2,2),speed:[.5,1,2].includes(v.speed)?v.speed:1,vol:clamp(v.vol===undefined?.8:+v.vol||0,0,1)}:null}
+const bare=l=>l?{bank:l.bank,n:l.n,rev:!!l.rev,shift:l.shift||0,oct:l.oct||0,speed:l.speed||1,vol:l.vol===undefined?.8:l.vol,voice:l.voice,pat:l.pat&&l.pat.map(x=>x.slice())}:null;
+function okLine(v){return v&&KL.BANKS[v.bank]&&v.bank<6&&v.n>=1&&v.n<=99&&Number.isInteger(v.n)?{bank:v.bank,n:v.n,rev:!!v.rev,shift:clamp(+v.shift||0,-24,24),oct:clamp(+v.oct||0,-2,2),speed:[.5,1,2].includes(v.speed)?v.speed:1,vol:clamp(v.vol===undefined?.8:+v.vol||0,0,1)}:null}
 B.sync=createBoardSync({app:"keyloop",schema:2,url:bandUrl,
   exportState:()=>({lines:L.map(bare)}),
   loadState:s=>{if(O.share&&s&&Array.isArray(s.lines)&&!L.some(Boolean))s.lines.slice(0,4).forEach((v,i)=>{const q=okLine(v);if(q)queue(i,q,true)})},
@@ -125,10 +125,10 @@ function schedule(step,t0){
   if(step%4===0){vis.push({t:t0,k:"beat"});if((E.mode==="solo"&&E.cycle===0)||!busy||O.metro)A.fire.tone(A.N.mix,t0,step===0?1800:1100,"square",(step===0?.22:.12)*(busy?.5:1),.03)}
   if(ringing&&step<6)A.fire.samp(A.N.sfx,t,A.buf("bellring"),step===0?.28:0,1,.9);
   L.forEach((l,i)=>{
-    if(!l||l.hold)return;const ev=l.def.ev,d=A.N.lines[i],sm=semis(l),go=(s,tt)=>{const list=ev[l.rev?31-s:s];for(const e of list){A.play(e,tt,d,sm,l.rev,bpm);show(e,i,tt,sm)}};
+    if(!l||l.hold)return;const ev=l.def.ev,d=A.N.lines[i],sm=semis(l),go=(s,tt)=>{const list=ev[l.rev?31-s:s];for(const e of list){if(e.skip===E.cycle){e.skip=null;continue}A.play(e,tt,d,sm,l.rev,bpm);show(e,i,tt,sm);if(chop&&e[0]==="z"&&chop.line===i)vis.push({t:tt,k:"key",s:String(e[2]+1)})}};
     if(l.speed===2){go(step*2%32,t);go((step*2+1)%32,t+sd/2)}
     else if(l.speed===.5){if(step%2===0)go((step>>1)+(E.cycle%2)*16,t)}
-    else if(l.def.ev[0][0]&&l.def.ev[0][0][0]==="v"){if(step===0)go(l.rev?31:0,t)}
+    else if(l.bank===6&&!l.pat){if(step===0)go(l.rev?31:0,t)}
     else go(step,t);
   });
   if(E.fill>0){E.fill--;const v=.35+.5*(1-E.fill/10);A.fire.samp(A.N.mix,t,A.buf("clap"),v*.6);A.fire.tone(A.N.mix,t,[420,340,260,190,150][Math.floor(Math.random()*5)],"triangle",.5*v,.12);A.fire.noise(A.N.mix,t+sd/2,1500,.3*v,.07);vis.push({t:t,k:"s",i:0})}
@@ -154,7 +154,7 @@ function bandGroove(a,t){
       else if(!ev.drum){const f=A.mtof(ev.note);if(id==="bass")A.fire.tone(D,at,f,"sawtooth",.24,Math.min(.5,d*.9),620);else if(id==="lead")A.fire.tone(D,at,f,"triangle",.1,Math.min(.4,d*.9));else A.fire.tone(D,at,f,"triangle",.035,d*.95)}
     })});
 }
-const load=v=>{if(v.bank===2)A.loadMouth();const l=Object.assign({vol:.8,speed:1,oct:0,shift:0},v);l.def=KL.loop(l.bank,l.n);l.steps=l.def.ev.map(e=>e.length>0);if(l.rev)l.steps=l.steps.slice().reverse();if(l.bank===6)l.steps=l.steps.map(()=>true);return l};
+const load=v=>{if(v.bank===2||v.bank===7)A.loadMouth();const l=Object.assign({vol:.8,speed:1,oct:0,shift:0},v);l.def=l.bank===6?KL.mailLoop(l):KL.loop(l.bank,l.n);l.steps=l.def.ev.map(e=>e.length>0);if(l.rev)l.steps=l.steps.slice().reverse();if(l.bank===6&&!l.pat)l.steps=l.steps.map(()=>true);return l};
 function applyVol(t){if(A.ctx)L.forEach((l,i)=>A.N.lines[i].gain.setTargetAtTime(l?l.vol*KL.BANKS[l.bank].gain:0,t||A.ctx.currentTime,.004))}
 function note(v){const k=v.bank+":"+v.n;if(!O.seen[k]){O.seen[k]=1;save()}}
 
@@ -167,7 +167,7 @@ function queue(line,v,quiet){
   if(mine.length>=8)return;
   if(E.mode==="solo"&&target<1)target=1;
   Q.push({line:line,v:v,cycle:target,quiet:quiet});
-  if(!quiet&&O.share&&B.status==="live"&&(!v||v.bank!==6))B.sync.change("line"+line,bare(v));
+  if(!quiet&&O.share&&B.status==="live"&&(!v||v.bank<6))B.sync.change("line"+line,bare(v));
   linesUi();
 }
 /* Any whole number becomes a loop: the last two digits dial it, hundreds lift the pitch, below zero plays it backwards. */
@@ -175,7 +175,9 @@ const STEP=[0,3,5,7,10,12,15,17,19];
 function dialOf(v,bank){const a=Math.abs(Math.round(v));if(a===0)return null;return {bank:bank===undefined?O.bank:bank,n:a%100||99,rev:v<0,shift:STEP[Math.floor(a/100)%9]}}
 function dial(n,line,quiet){
   const v=dialOf(n);line=line===undefined?sel:line;
-  if(v&&v.bank===6&&!KL.mail[v.n]){say("Mailbox "+v.n+" is empty. Record one in the menu.",3200);sad();return}
+  if(v&&v.bank===6&&!KL.mail[v.n]){fillBox=v.n;say("Mailbox "+v.n+" is empty. Press # to record it now.",6000);sad();return}
+  if(v&&v.bank===7&&!KL.mail[O.choir]){say("Your choir needs a voice. Leave a message first.",4000);sad();return}
+  if(v&&v.bank===6)v.voice=O.voices[v.n];fillBox=0;
   queue(line,v,quiet);lastNum=Math.round(n);if(v)lastPick=v;
   if(!quiet){fact=facts(n);warm(.12)}
 }
@@ -196,6 +198,7 @@ function calc(a,o,b){if(o==="+")return {v:a+b};if(o==="-")return {v:a-b};if(o===
 function op(o){
   wake();touchTone(o==="="?"#":"*");clearTimeout(entryT);
   if(G&&G.kind!=="make"){say("Just the digits in this game",1500);return}
+  if(chop){if(o==="+"||o==="-"){chop.up=clamp(chop.up+(o==="+"?2:-2),-12,12);say(chop.up?"Pads "+Math.abs(chop.up)+(chop.up>0?" higher":" lower"):"Pads at your own pitch",1600)}else if(o==="*"){const l=L[chop.line];l.rev=!l.rev;l.steps.reverse();say(l.rev?"Pads backwards":"Pads forwards",1600)}render();return}
   if(o==="="){equals();return}
   if(entry[0]==="*")entry="";
   if(eq){if(entry!==""){const r=calc(eq.a,eq.o,+entry);if(!r){noNumber();return}eq={a:r.v,o:o,had:false,used:eq.used+" "+SIGN[eq.o]+" "+entry}}else eq.o=o;entry="";render();return}
@@ -236,7 +239,7 @@ function seqGo(id,list){
 const seqDue=()=>seq&&(seq.wait--<=0);
 function seqStep(){
   const v=seq.list?seq.list[seq.i%seq.list.length]:SEQ[seq.id][1](seq.i,seq),line=O.seqStack?seq.i%4:sel;seq.i++;seq.wait=O.seqRate-1;
-  const q=dialOf(v);if(q&&q.bank===6)q.bank=0;
+  const q=dialOf(v);if(q&&(q.bank===6||(q.bank===7&&!KL.mail[O.choir])))q.bank=0;
   Q=Q.filter(x=>x.line!==line);Q.push({line:line,v:q,cycle:E.cycle+1});lastNum=v;fact=facts(v);say(seq.name+": "+v,cycleDur()*O.seqRate*1000);warm(.05);linesUi();
 }
 const LET={A:2,B:2,C:2,D:3,E:3,F:3,G:4,H:4,I:4,J:5,K:5,L:5,M:6,N:6,O:6,P:7,Q:7,R:7,S:7,T:8,U:8,V:8,W:9,X:9,Y:9,Z:9};
@@ -249,7 +252,7 @@ function dialWord(s){
 
 /* ---------- games ---------- */
 function game(kind){
-  menu(false);Q=[];for(let i=0;i<4;i++)L[i]=null;applyBlank();seq=null;ringing=null;entry="";eq=null;callUi();seqUi();if(!E.running)startEngine();
+  chop=null;  menu(false);Q=[];for(let i=0;i<4;i++)L[i]=null;applyBlank();seq=null;ringing=null;entry="";eq=null;callUi();seqUi();if(!E.running)startEngine();
   G={kind:kind,score:0,lives:3,seq:"",at:0,phase:"wait",used:new Set(),kindName:{sum:"Quick sums",tone:"Tone memory",make:"Make the number"}[kind]};
   say(G.kindName+", here we go",2600);
 }
@@ -267,7 +270,7 @@ function gameLoop(){
   if(G.kind==="make"&&G.phase==="wait"&&E.cycle>0){G.ans=12+Math.floor(Math.random()*85);G.phase="input"}
   if(G.kind==="tone"&&G.phase==="wait"&&E.cycle>0){G.seq+=Math.floor(Math.random()*10);if(!G.score&&G.seq.length<3)while(G.seq.length<3)G.seq+=Math.floor(Math.random()*10);G.at=0;G.phase="play";say("Listen",9e5)}
 }
-function gain(n){G.score++;happy();warm(.25);const line=(G.score-1)%4;queue(line,dialOf(n,O.bank===6?0:O.bank),true);stages(s=>s.number(String(n)));if(O.sayNums)speak(String(n))}
+function gain(n){G.score++;happy();warm(.25);const line=(G.score-1)%4;queue(line,dialOf(n,O.bank>5?0:O.bank),true);stages(s=>s.number(String(n)));if(O.sayNums)speak(String(n))}
 function miss(t){G.lives--;sad();const i=L.map((l,k)=>l?k:-1).filter(k=>k>=0).pop();if(i!==undefined)queue(i,null,true);if(G.lives<=0)over(t);else{say(t,2600);G.phase="wait"}}
 function over(t){const best=Math.max(O.best[G.kind]||0,G.score);const fresh=G.score>(O.best[G.kind]||0);O.best[G.kind]=best;save();say(t+". Game over, score "+G.score+(fresh?", new best":", best "+best),6500);if(fresh&&G.score)stages(s=>s.burst(70));G=null;entry="";bestUi()}
 function gameKey(k){
@@ -295,6 +298,8 @@ function key(k){
   const b=document.querySelector('[data-k="'+k+'"]');if(b){b.classList.add("hit");setTimeout(()=>b.classList.remove("hit"),120)}
   if(KL.skin().rotary)spinWheel(k);stages(s=>s.spin(.5));
   if(G&&(G.kind!=="make")){gameKey(k);render();return}
+  if(chop){chopKey(k);render();return}
+  if(k==="#"&&fillBox&&entry===""&&!eq){const id=fillBox;fillBox=0;leaveMessage(id);return}
   clearTimeout(entryT);
   if(k==="*"){if(entry||eq){entry="";eq=null}else entry="*";render();return}
   if(k==="#"){if(eq)equals();else if(entry!==""&&entry[0]!=="*")submit();render();return}
@@ -359,7 +364,7 @@ function call(){
 }
 function hangUp(){
   greetNo++;E.calling=false;E.running=false;clearInterval(E.timer);E.timer=null;Q=[];for(let i=0;i<4;i++){if(L[i])redial=bare(L[i]);L[i]=null}
-  if(E.drop){endBuild();E.drop=null}entry="";eq=null;seq=null;ringing=null;log=[];vis=[];heat=0;fact="";flashUntil=0;E.pos=-1;if(G)over("You hung up");E.fill=0;
+  if(E.drop){endBuild();E.drop=null}entry="";eq=null;seq=null;chop=null;ringing=null;log=[];vis=[];heat=0;fact="";flashUntil=0;E.pos=-1;if(G)over("You hung up");E.fill=0;
   if(synth)synth.cancel();
   if(A.ctx){const g=A.N.out.gain,t=A.ctx.currentTime;g.cancelScheduledValues(t);g.setValueAtTime(0,t);g.setValueAtTime(.78,t+.5);setTimeout(()=>{if(!E.running)A.fire.samp(A.N.sfx,A.ctx.currentTime,A.buf("tick"),.8)},560)}
   callUi();seqUi();linesUi();render();
@@ -392,7 +397,8 @@ function posNow(){if(!E.running||!log.length)return null;const now=A.ctx.current
 let wave=null;
 function render(){
   let s;
-  if(G&&G.phase!=="play"&&G.kind==="sum"&&G.phase==="input")s=G.q+" ="+(entry?" "+entry:"");
+  if(chop)s="CHOP "+(chop.up?(chop.up>0?"+":"\u2212")+Math.abs(chop.up):chop.id);
+  else if(G&&G.phase!=="play"&&G.kind==="sum"&&G.phase==="input")s=G.q+" ="+(entry?" "+entry:"");
   else if(G&&G.kind==="make"&&G.phase==="input"&&!eq&&!entry)s="Make "+G.ans;
   else if(G&&G.kind==="tone")s=G.phase==="input"?(G.in||"")+"\u00b7".repeat(Math.max(0,G.seq.length-(G.in||"").length)):"\u266a".repeat(Math.min(6,Math.max(1,G.at)));
   else if(eq)s=eq.a+" "+SIGN[eq.o]+" "+(entry||"\u00b7\u00b7");
@@ -401,11 +407,11 @@ function render(){
 }
 function text(){
   render();const p=posNow(),now=performance.now(),l=L[sel];let s;
-  if(flashUntil>now)s=flash;else if(G)s=G.kindName;else if(!E.calling)s="Tap Call, or just dial a number";else if(!E.running)s="Announcer on the line";
+  if(flashUntil>now)s=flash;else if(chop)s="Digits play your voice, plus and minus bend it";else if(G)s=G.kindName;else if(!E.calling)s="Tap Call, or just dial a number";else if(!E.running)s="Announcer on the line";
   else if(E.mode==="solo"&&(!p||p.cycle===0))s="Metronome count in";else if(!l)s=L.some(Boolean)?"Line "+(sel+1)+" is free":"Metronome";
   else s=(l.hold?"On hold: ":"")+KL.BANKS[l.bank].name+" "+l.n+", "+l.def.name;
   if($("status").textContent!==s)$("status").textContent=s;
-  let f=fact;if(G)f="Score "+G.score+"   Lives "+G.lives+(G.kind==="sum"&&G.phase==="input"?"   Loops left "+Math.max(0,G.due-E.cycle):"");if($("fact").textContent!==f)$("fact").textContent=f;
+  let f=chop?"0 undo   # wipe   * finish":fact;if(G)f="Score "+G.score+"   Lives "+G.lives+(G.kind==="sum"&&G.phase==="input"?"   Loops left "+Math.max(0,G.due-E.cycle):"");if($("fact").textContent!==f)$("fact").textContent=f;
   const up=Q.filter(q=>q.v||L[q.line]).slice(0,4),n=up.length?"Next "+up.map(q=>(q.v?(q.v.rev?"\u2212":"")+q.v.n:"off")+" on "+(q.line+1)).join(", "):E.mode==="band"?"In the band at "+bpmNow():E.running?"Queue empty":"";
   if($("next").textContent!==n)$("next").textContent=n;
   const beat=p?Math.floor(p.p*8):-1,d=$("dots").children;for(let i=0;i<8;i++){const c=i===beat?(i===0?"down":"on"):"";if(d[i].className!==c)d[i].className=c}
@@ -442,14 +448,14 @@ function menu(o){$("menu").classList.toggle("open",o);$("shade").classList.toggl
 function closeAll(){menu(false);$("pop").classList.remove("open")}
 function mapUi(){const b=KL.BANKS[O.bank],m=$("map");if(!m.children.length)for(let n=1;n<=99;n++){const x=el("button","",n,()=>{wake();dial(n)});x.dataset.n=n;m.append(x)}
   const seen=Object.keys(O.seen).filter(k=>k.startsWith(O.bank+":")).length;$("mapNote").textContent=b.name+". "+b.blurb+". Heard "+seen+" of 99.";
-  const names=[];for(let n=1;n<=99;n+=(O.bank===1?9:O.bank===2||O.bank===3?11:10)){const s=KL.loop(O.bank,n).name;if(!names.includes(s))names.push(s)}$("fam").textContent=O.bank===4||O.bank===5||O.bank===6?"":names.join(", ");
+  const names=[];for(let n=1;n<=99;n+=(O.bank===1?9:O.bank===2||O.bank===3?11:10)){const s=KL.loop(O.bank,n).name;if(!names.includes(s))names.push(s)}$("fam").textContent=O.bank>3?"":names.join(", ");
   all("#map button").forEach(x=>x.classList.toggle("seen",!!O.seen[O.bank+":"+x.dataset.n]));mapLive()}
 function mapLive(){if(!$("menu").classList.contains("open"))return;all("#map button").forEach(x=>x.classList.toggle("live",L.some(l=>l&&l.bank===O.bank&&l.n===+x.dataset.n)))}
 function seqUi(){all("#seqs button").forEach(b=>b.classList.toggle("on",!!seq&&seq.id===b.dataset.seq))}
 function bestUi(){$("bests").textContent="Best scores. Sums "+(O.best.sum||0)+", tones "+(O.best.tone||0)+", make "+(O.best.make||0)+"."}
 function speedUi(){const m=$("speeds");m.innerHTML="";for(let i=0;i<10;i++){const k=String((i+1)%10),b=el("button",O.speed[k]?"seen":"",k,()=>speedDial(k));m.append(b)}}
 function speedDial(k){
-  const s=O.speed[k];if(s){wake();mailLoad();s.forEach((v,i)=>{const q=v&&v.bank===6?(KL.mail[v.n]?Object.assign({},v):null):okLine(v);if(q&&q.bank===2)A.loadMouth();if(q||L[i])queue(i,q,true)});say("Speed dial "+k,2600);wake();happy();return}
+  const s=O.speed[k];if(s){wake();mailLoad();s.forEach((v,i)=>{const q=v&&v.bank===6?(KL.mail[v.n]?Object.assign({},v):null):v&&v.bank===7?(KL.mail[O.choir]?Object.assign({},v):null):okLine(v);if(q&&q.voice)KL.bend(q.n,q.voice,O.key);if(q&&q.bank===2)A.loadMouth();if(q||L[i])queue(i,q,true)});say("Speed dial "+k,2600);wake();happy();return}
   if(!L.some(Boolean)){say("Play something first, then hold a digit to save it",3000);return}
   O.speed[k]=L.map(bare);save();speedUi();say("Saved on speed dial "+k,2600);happy();
 }
@@ -470,12 +476,60 @@ let db=null;
 const dbOpen=()=>new Promise((ok,no)=>{if(db)return ok(db);const r=indexedDB.open(PRE+"-voicemail",1);r.onupgradeneeded=()=>r.result.createObjectStore("m",{keyPath:"id"});r.onsuccess=()=>{db=r.result;ok(db)};r.onerror=()=>no(r.error)});
 const store=(m,f)=>dbOpen().then(d=>new Promise((ok,no)=>{const r=f(d.transaction("m",m).objectStore("m"));r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)}));
 const mailRaw={};
-function mailUi(){const m=$("mails");m.innerHTML="";Object.keys(mailRaw).forEach(id=>{const b=el("button","seen",id,()=>pop("Mailbox "+id,box=>{
-  box.append(el("button","btn","Play it on line "+(sel+1),()=>{wake();mailLoad();queue(sel,{bank:6,n:+id});closeAll()}),el("button","btn rec","Delete this message",()=>{store("readwrite",s=>s.delete(+id)).catch(()=>{});delete mailRaw[id];delete KL.mail[id];L.forEach((l,i)=>{if(l&&l.bank===6&&l.n===+id)queue(i,null)});mailUi();closeAll()}))}));m.append(b)})}
-function mailLoad(){Object.keys(mailRaw).forEach(id=>{if(KL.mail[id])return;const m=mailRaw[id],b=A.ctx.createBuffer(1,m.data.length,m.rate);b.getChannelData(0).set(m.data);KL.mail[id]={buf:b,bpm:m.bpm}})}
+function mailUi(){const m=$("mails");m.innerHTML="";Object.keys(mailRaw).forEach(id=>m.append(el("button","seen",id,()=>mailSheet(+id))))}
+/* one message: bend the voice, chop it onto the keypad, let it sing, or send it to the band */
+let chop=null,fillBox=0;
+function mailSheet(id){
+  wake();mailLoad();menu(false);if(!mailRaw[id])return;const now=O.voices[id]||"plain";
+  pop("Mailbox "+id,box=>{
+    const g=el("div","row2");KL.VOICES.forEach(([v,n])=>g.append(el("button","btn"+(v===now?" on":""),n,e=>{e.target.textContent="Bending";setVoice(id,v).then(()=>{if($("pop").classList.contains("open")&&$("popT").textContent==="Mailbox "+id)mailSheet(id)})})));box.append(g);
+    const h=el("div","row2");h.append(el("button","btn","Play on line "+(sel+1),()=>{queue(sel,{bank:6,n:id,voice:O.voices[id]});closeAll()}),el("button","btn","Chop onto keypad",()=>chopOn(id)),
+      el("button","btn"+(O.choir===id?" on":""),"Make it sing",()=>sing(id)),el("button","btn","Send to the band",()=>sendMail(id)));box.append(h);
+    box.append(el("button","btn rec","Delete this message",()=>{store("readwrite",s=>s.delete(id)).catch(()=>{});delete mailRaw[id];delete KL.mail[id];delete O.voices[id];delete sent[id];if(chop&&chop.id===id)chop=null;if(O.choir===id){O.choir=KL.choirId=+Object.keys(mailRaw)[0]||0;if(O.choir)KL.study(O.choir)}save();
+      Q=Q.filter(q=>!(q.v&&q.v.bank===6&&q.v.n===id));L.forEach((l,i)=>{if(l&&((l.bank===6&&l.n===id)||l.bank===7))queue(i,null)});linesUi();mailUi();closeAll()}));
+  });
+}
+function setVoice(id,v){return KL.bend(id,v,O.key).then(()=>{O.voices[id]=v;save();L.concat(Q.map(q=>q.v)).forEach(l=>{if(l&&l.bank===6&&l.n===id){l.voice=v;if(l.def)l.def=KL.mailLoop(l)}});linesUi()})}
+function sing(id){KL.study(id).then(()=>{O.choir=KL.choirId=id;save();bank(7);closeAll();L.forEach((l,i)=>{if(l&&l.bank===7)L[i]=load(bare(l))});dial(lastNum&&dialOf(lastNum)?lastNum:7);say("Your choir is ready. Dial any number.",3500)})}
+function chopOn(id){
+  KL.study(id).then(()=>{if(G)G=null;seq=null;seqUi();entry="";eq=null;if(!E.running)startEngine();
+    let i=L.findIndex((l,k)=>l&&l.pat&&l.n===id);if(i<0){i=L.findIndex((l,k)=>!l&&!Q.some(q=>q.line===k));if(i<0)i=sel;Q=Q.filter(q=>q.line!==i);L[i]=load({bank:6,n:id,voice:O.voices[id],pat:Array.from({length:32},()=>[])});applyVol()}
+    /* the whole message steps back so the pieces can be heard */
+    L.forEach((l,k)=>{if(l&&l.bank===6&&!l.pat&&l.n===id&&k!==i)l.hold=true});Q=Q.filter(q=>!(q.v&&q.v.bank===6&&!q.v.pat&&q.v.n===id));
+    sel=i;chop={id:id,line:i,up:0,past:[]};linesUi();closeAll();flashUntil=0;happy()});
+}
+function chopKey(k){
+  const l=L[chop.line];if(k==="*"||!l||!l.pat){chop=null;say("Your beat stays on this line",2200);return}
+  if(k==="#"){l.pat=l.pat.map(()=>[]);chop.past=[]}
+  else if(k==="0"){const h=chop.past.pop();if(h)l.pat[h[0]]=l.pat[h[0]].filter(x=>x!==h[1])}
+  else{
+    const no=+k-1,rate=Math.pow(2,chop.up/12);A.slice(A.N.lines[chop.line],A.ctx.currentTime+.002,l.n,no,l.voice||"plain",rate,l.rev);stages(s=>s.hit("s",chop.line,heat));
+    const p=posNow();if(!p)return;let s=Math.round(p.p*32),c=p.cycle;if(s>31){s=0;c++}if(l.rev)s=31-s;
+    if(!l.pat[s].some(x=>x[0]===no&&x[1]===rate)){const h=[no,rate];l.pat[s].push(h);chop.past.push([s,h]);l.def=KL.mailLoop(l);const e=l.def.ev[s][l.def.ev[s].length-1];
+      /* it already sounded under the finger, so the loop skips it this once if its step is still ahead */
+      const from=E.cycle*32+E.step;if(c*32+(l.rev?31-s:s)>=from)e.skip=c;const q=l.rev?31-s:s;l.steps[q]=true}return}
+  l.def=KL.mailLoop(l);l.steps=l.def.ev.map(e=>e.length>0);if(l.rev)l.steps.reverse();
+}
+/* messages travel as extra fields on the hello the room already passes along, so the server needed no change */
+const sent={},parts={},got={};let gotN=0;
+function sendMail(id,again){
+  if(B.status!=="live"){if(!again)toast("Join a band room first");return}
+  const m=sent[id]||(sent[id]={uid:Math.random().toString(36).slice(2,12),t:KL.packMail(mailRaw[id]),bpm:mailRaw[id].bpm,room:B.sync.room});if(again&&m.room!==B.sync.room)return;m.room=B.sync.room;
+  const Z=40000,n=Math.ceil(m.t.length/Z);for(let i=0;i<n;i++)B.sync.send("hello",{mail:m.uid,part:i,of:n,bpm:m.bpm,voice:O.voices[id]||"plain",data:m.t.substr(i*Z,Z)});
+  if(!again)toast("Sent to every Keyloop in the room");
+}
+B.sync.on("hello",m=>{
+  if(!m.mail){setTimeout(()=>Object.keys(sent).forEach((id,i)=>{if(mailRaw[id])setTimeout(()=>sendMail(id,true),i*600)}),900);return}
+  if(typeof m.mail!=="string"||m.mail.length>16||got[m.mail]||gotN>=20||!(m.of>=1&&m.of<=8)||!(m.part>=0&&m.part<m.of)||typeof m.data!=="string"||!(m.bpm>=40&&m.bpm<=220))return;
+  const p=parts[m.mail]||(parts[m.mail]=[]);p[m.part]=m.data;for(let i=0;i<m.of;i++)if(!p[i])return;
+  delete parts[m.mail];let d;try{d=KL.unpackMail(p.join(""))}catch(e){return}if(d.length<8000)return;got[m.mail]=1;gotN++;
+  let id=1;while(mailRaw[id])id++;if(id>99)return;mailRaw[id]={id:id,rate:16000,bpm:m.bpm,data:d};store("readwrite",s=>s.put(mailRaw[id])).catch(()=>{});mailUi();
+  if(A.ctx){mailLoad();if(KL.VOICES.some(v=>v[0]===m.voice))setVoice(id,m.voice)}toast("A bandmate left a message in mailbox "+id);stages(s=>s.burst(30));
+});
+function mailLoad(){Object.keys(mailRaw).forEach(id=>{if(KL.mail[id])return;const m=mailRaw[id],b=A.ctx.createBuffer(1,m.data.length,m.rate);b.getChannelData(0).set(m.data);KL.mail[id]={buf:b,bpm:m.bpm};KL.study(id);if(O.voices[id])KL.bend(id,O.voices[id],O.key)})}
 let recBusy=false;
-async function leaveMessage(){
-  if(recBusy)return;let id=1;while(mailRaw[id])id++;if(id>99){toast("All ninety nine mailboxes are full");return}
+async function leaveMessage(want){
+  if(recBusy)return;chop=null;let id=want>0&&!mailRaw[want]?want:1;while(mailRaw[id])id++;if(id>99){toast("All ninety nine mailboxes are full");return}
   if(!navigator.mediaDevices||!window.AudioWorkletNode){toast("This browser cannot record from the microphone");return}
   recBusy=true;wake();const btn=$("mailBtn");btn.textContent="Waiting for the microphone";let ms;
   try{ms=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:false,autoGainControl:true}})}catch(e){recBusy=false;btn.textContent="Leave a message";toast("The microphone was not allowed");return}
@@ -494,10 +548,10 @@ async function leaveMessage(){
     let pk=0;for(const v of data)pk=Math.max(pk,Math.abs(v));if(pk<.004){say("That message was silent. Try again.",3500);return}
     const k=.85/pk,f=Math.round(c.sampleRate*.006);for(let i=0;i<data.length;i++)data[i]*=k*Math.min(1,i/f,(data.length-i)/f);
     mailRaw[id]={id:id,rate:c.sampleRate,bpm:bpm,data:data};mailLoad();store("readwrite",s=>s.put(mailRaw[id])).catch(()=>toast("Saved for now, but this browser would not store it"));
-    mailUi();queue(sel,{bank:6,n:id});say("Your message is mailbox "+id,3500);happy();
+    mailUi();delete O.voices[id];if(!KL.mail[O.choir]){O.choir=KL.choirId=id;save()}KL.study(id);queue(sel,{bank:6,n:id});say("Your message is mailbox "+id,3500);happy();mailSheet(id);
   }catch(e){toast("The recording did not work")}finally{ms.getTracks().forEach(t=>t.stop());recBusy=false;btn.textContent="Leave a message"}
 }
-store("readonly",s=>s.getAll()).then(l=>{l.forEach(m=>mailRaw[m.id]=m);mailUi();if(A.ctx)mailLoad()}).catch(()=>{});
+store("readonly",s=>s.getAll()).then(l=>{l.forEach(m=>mailRaw[m.id]=m);mailUi();KL.choirId=O.choir;if(A.ctx)mailLoad()}).catch(()=>{});
 
 /* ---------- record and share ---------- */
 let rec=null;
@@ -510,7 +564,7 @@ function record(){
   rec.start(1000);$("recBtn").textContent="Stop and save";$("recBtn").classList.add("rec");menu(false);toast("Recording everything you hear");
 }
 function share(){
-  const lines=L.map(l=>l&&l.bank!==6?bare(l):null);if(!lines.some(Boolean)){toast("Play something first");return}
+  const lines=L.map(l=>l&&l.bank<6?bare(l):null);if(!lines.some(Boolean)){toast("Play something first");return}
   const h=btoa(JSON.stringify({b:bpmNow(),s:O.skin,l:lines,k:O.key,w:O.swing})).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,""),u=location.href.split("#")[0]+"#g="+h;
   const old=()=>{const t=el("textarea");t.value=u;document.body.append(t);t.select();let ok=false;try{ok=document.execCommand("copy")}catch(e){}t.remove();toast(ok?"Link copied":"Copying was blocked by the browser")};
   if(navigator.clipboard)navigator.clipboard.writeText(u).then(()=>toast("Link copied"),old);else old();
@@ -536,7 +590,7 @@ Object.keys(SEQ).forEach(id=>{const b=el("button","btn",SEQ[id][0],()=>{wake();s
 Object.keys(A.LINES).forEach(id=>{const o=el("option","",A.LINES[id].name);o.value=id;$("lineSel").append(o)});
 ["C","C sharp","D","E flat","E","F","F sharp","G","A flat","A","B flat","B"].forEach((n,i)=>{const o=el("option","","Key of "+n);o.value=i;$("keySel").append(o)});
 $("lineSel").value=O.line;$("lineSel").addEventListener("change",e=>{O.line=e.target.value;save();wake();lineSound()});
-$("keySel").value=O.key;$("keySel").addEventListener("change",e=>{O.key=+e.target.value;save()});
+$("keySel").value=O.key;$("keySel").addEventListener("change",e=>{O.key=+e.target.value;save();Object.keys(O.voices).forEach(i=>{if(O.voices[i]==="robot"&&KL.mail[i])KL.bend(i,"robot",O.key)})});
 const bind=(id,k,fn)=>{const c=$(id);c.checked=!!O[k];c.addEventListener("change",()=>{O[k]=c.checked;save();if(fn)fn(c.checked)})};
 bind("skinLine","skinLine");bind("seqStack","seqStack");bind("eqAll","eqAll");bind("metro","metro");bind("keyLock","keyLock");bind("callers","callers");bind("greetOn","greet");bind("sayNums","sayNums");bind("bandGroove","groove");bind("bandShare","share");bind("bandFx","followFx");
 bind("calm","calm",v=>{KL.calm=v;document.body.classList.toggle("calm",v)});document.body.classList.toggle("calm",O.calm);
@@ -550,7 +604,7 @@ all("[data-game]").forEach(b=>b.addEventListener("click",()=>{wake();game(b.data
 $("joinBtn").addEventListener("click",()=>{wake();const r=B.sync.setRoom($("room").value);if(!r)toast("Type a room code first");$("room").value=r});
 $("room").value=B.sync.room;$("leaveBtn").addEventListener("click",()=>{B.sync.setRoom("");B.players=[];B.loop=null;modeCheck();bandUi()});
 $("bandGo").addEventListener("click",()=>{if(B.status!=="live"){toast("Join a room first");return}wake();if(!E.running)startEngine();else{B.sync.send("beat");send("start")}});$("bandStop").addEventListener("click",()=>send("stop"));
-$("mailBtn").addEventListener("click",leaveMessage);$("speedClear").addEventListener("click",()=>{O.speed={};save();speedUi()});
+$("mailBtn").addEventListener("click",()=>leaveMessage());$("speedClear").addEventListener("click",()=>{O.speed={};save();speedUi()});
 $("recBtn").addEventListener("click",record);$("shareBtn").addEventListener("click",share);
 $("showBtn").addEventListener("click",()=>{menu(false);$("show").classList.add("open");bigOn=true;big.size()});
 $("showX").addEventListener("click",e=>{e.stopPropagation();$("show").classList.remove("open");bigOn=false});
@@ -558,7 +612,7 @@ $("callBtn").addEventListener("click",()=>{wake();if(gift&&!E.running){const g=g
 $("endBtn").addEventListener("click",hangUp);$("dropBtn").addEventListener("click",()=>{wake();drop()});
 $("burger").addEventListener("click",()=>menu(true));$("closeMenu").addEventListener("click",closeAll);$("shade").addEventListener("click",closeAll);$("popX").addEventListener("click",closeAll);
 $("bandBtn").addEventListener("click",()=>{menu(true);$("bandBox").open=true;$("bandBox").scrollIntoView({block:"start"})});
-$("bankBtn").addEventListener("click",()=>pop("Number books",box=>{const g=el("div","row2");KL.BANKS.forEach((b,i)=>{const x=el("button","btn bank"+(i===O.bank?" on":""),b.name,()=>{bank(i);closeAll()});x.append(el("small","",b.blurb));g.append(x)});box.append(g)}));
+$("bankBtn").addEventListener("click",()=>pop("Number books",box=>{const g=el("div","row2");KL.BANKS.forEach((b,i)=>{const x=el("button","btn bank"+(i===O.bank?" on":""),b.name,()=>{bank(i);closeAll()});x.append(el("small","",b.blurb));g.append(x)});box.append(g,el("button","btn rec","Leave a message",()=>{closeAll();leaveMessage()}));const ids=Object.keys(mailRaw);if(ids.length){box.append(el("p","note","Open a mailbox to bend it, chop it, sing it or send it."));const m=el("div","map");ids.forEach(i=>m.append(el("button","seen",i,()=>mailSheet(+i))));box.append(m)}}));
 $("replay").addEventListener("click",()=>{const g=O.greet;O.greet=true;greet();O.greet=g});
 /* drag on the screen to sweep the sound */
 const scr=(node)=>{const mv=e=>{const r=node.getBoundingClientRect();finger={x:clamp((e.clientX-r.left)/r.width,0,1),y:clamp((e.clientY-r.top)/r.height,0,1)};A.finger(finger.x,1-finger.y)};let on=false;
@@ -580,5 +634,5 @@ if(B.sync.room)B.sync.connect();
 /* messages stored on this phone need the audio engine before they can play */
 addEventListener("pointerup",()=>{if(A.ctx)mailLoad()});
 requestAnimationFrame(frame);
-KL.debug={E:E,L:L,B:B,O:O,pedals:pedals,get Q(){return Q},get G(){return G},get seq(){return seq},key:key,op:op,skin:skin,bank:bank};
+KL.debug={E:E,L:L,B:B,O:O,pedals:pedals,leaveMessage:leaveMessage,mailSheet:mailSheet,get chop(){return chop},get Q(){return Q},get G(){return G},get seq(){return seq},key:key,op:op,skin:skin,bank:bank};
 })();

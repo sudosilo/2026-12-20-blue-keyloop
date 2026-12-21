@@ -149,6 +149,9 @@ A.fire={tone:tone,kick:kick,noise:noise,samp:samp,duo:duo,low808:low808};
 A.buf=n=>bufs[n];
 function backwards(name,b){if(!b)return b;if(!revs[name]||revs[name].src!==b){const r=ctx.createBuffer(1,b.length,b.sampleRate);const d=r.getChannelData(0),s=b.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=s[s.length-1-i];revs[name]={src:b,b:r}}return revs[name].b}
 
+/* one cut out of a message, with soft edges */
+function piece(d,t,b,at,len,v,rate){const s=ctx.createBufferSource(),n=g(0),dur=len/rate;s.buffer=b;s.playbackRate.value=rate;n.gain.setValueAtTime(0,t);n.gain.linearRampToValueAtTime(v,t+.005);n.gain.setValueAtTime(v,t+Math.max(.006,dur-.03));n.gain.linearRampToValueAtTime(0,t+dur);s.connect(n);n.connect(d);s.start(t,Math.max(0,at));s.stop(t+dur+.01)}
+A.slice=function(d,t,id,no,voice,rate,back){const m=KL.mail[id],b=KL.mailBuf(id,voice);if(!b||!m.cuts)return;const c=m.cuts[no];piece(d,t,back?backwards("v"+id+voice,b):b,back?b.duration-c[0]-c[1]:c[0],c[1],1,rate)};
 /* Plays one event. semis moves pitched voices, back swaps recordings for backwards ones. */
 A.play=function(e,t,d,semis,back,bpm){
   const x=Math.pow(2,semis/12),B=n=>back?backwards(n,bufs[n]):bufs[n];
@@ -168,7 +171,9 @@ A.play=function(e,t,d,semis,back,bpm){
     case "t":duo(d,t,e[1],e[2],e[3]*60/bpm,e[4]);break;
     case "n":samp(d,t,B(e[1]),e[2],e[3]||1,e[4]?e[4]*60/bpm:0);break;
     case "w":samp(d,t,B("m:"+e[1]),e[2],(e[3]||1)*(e[4]?x:1));break;
-    case "v":{const m=KL.mail&&KL.mail[e[1]];if(m)samp(d,t,back?backwards("v"+e[1],m.buf):m.buf,.95,bpm/m.bpm)}break;
+    case "v":{const m=KL.mail[e[1]],b=KL.mailBuf(e[1],e[2]);if(b)samp(d,t,back?backwards("v"+e[1]+e[2],b):b,.95,bpm/m.bpm)}break;
+    case "z":A.slice(d,t,e[1],e[2],e[3],e[4],back);break;
+    case "y":{const m=KL.mail[e[1]];if(!m||!m.hz)break;const rate=mtof(e[2]+semis)/m.hz;piece(d,t,m.buf,m.at,Math.min(e[4]*rate,.6),e[3],rate)}break;
   }
 };
 
@@ -295,7 +300,17 @@ function table(n){
   }
   return {name:"Times table",root:root,ev:ev};
 }
-function mail(n){const ev=blank();ev[0].push(["v",n]);return {name:KL.mail&&KL.mail[n]?"Your message":"Empty mailbox",root:36,ev:ev,fixed:true}}
+KL.mailLoop=function(v){const ev=blank(),vo=v.voice||"plain";if(v.pat)v.pat.forEach((p,i)=>(p||[]).forEach(h=>ev[i%32].push(["z",v.n,h[0],vo,h[1]])));else ev[0].push(["v",v.n,vo]);
+  return {name:v.pat?"Chopped up":vo==="plain"?"Your message":(KL.VOICES.find(x=>x[0]===vo)||["","Your message"])[1],root:36,ev:ev,fixed:true,n:v.n,bank:6}};
+const mail=n=>KL.mailLoop({n:n});
+/* the times table tune of the number, sung by the chosen message */
+function choir(n){
+  const ev=blank(),root=36+((n*7)%12),id=KL.choirId,m=KL.mail[id],lift=m&&m.hz?Math.round((69+12*Math.log2(m.hz/440)-70)/12)*12:0;
+  for(let i=0;i<32;i++){const step=(i*n)%12;if(n%2?(i%2===0||(i+n)%7===0):i%2===0)ev[i].push(["y",id,root+24+deg(step)+lift,i%4?.62:.85,n%3?.2:.34]);
+    if(i%16===0)[0,7].forEach(o=>ev[i].push(["y",id,root+24+o+lift,.4,.6]));
+    if(i%8===0)ev[i].push(["8",root-(root>42?12:0)+PENT[((i>>3)*n)%5],.4,.5]);if(i%8===4)ev[i].push(["w","snap",.6])}
+  return {name:"You, singing",root:root,ev:ev};
+}
 KL.BANKS=[
   {id:"classic",name:"Main line",blurb:"The original ninety nine loops",make:classic,gain:1},
   {id:"groove",name:"Party line",blurb:"Twelve styles, full production",make:groove,gain:.85},
@@ -303,9 +318,10 @@ KL.BANKS=[
   {id:"board",name:"Switchboard",blurb:"Real phone noises as beats",make:board,gain:.95},
   {id:"spread",name:"Even split",blurb:"First digit kicks, second digit plucks",make:spread,gain:.85},
   {id:"table",name:"Times tables",blurb:"The number writes its own tune",make:table,gain:.95},
-  {id:"mail",name:"Voicemail",blurb:"Loops you recorded yourself",make:mail,gain:1}
+  {id:"mail",name:"Voicemail",blurb:"Loops you recorded yourself",make:mail,gain:1},
+  {id:"choir",name:"Your choir",blurb:"Your voice sings the number",make:choir,gain:.9}
 ];
 const cache={};
-KL.loop=function(bank,n){if(bank===6)return Object.assign(mail(n),{n:n,bank:bank});const k=bank+":"+n;return cache[k]||(cache[k]=Object.assign(KL.BANKS[bank].make(n),{n:n,bank:bank}))};
+KL.loop=function(bank,n){if(bank===6)return mail(n);if(bank===7)return Object.assign(choir(n),{n:n,bank:7});const k=bank+":"+n;return cache[k]||(cache[k]=Object.assign(KL.BANKS[bank].make(n),{n:n,bank:bank}))};
 KL.isPrime=isPrime;KL.isSq=isSq;
 })();
